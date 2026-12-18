@@ -3,3 +3,6 @@ __pycache__/
 .DS_Store
 site/
 CLAUDE.md
+# data/ is rebuilt by the pipeline; only the hash file is tracked
+data/*
+!data/.source-hashes.json

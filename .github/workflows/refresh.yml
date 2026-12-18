@@ -39,21 +39,14 @@ jobs:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
         run: python scripts/fetch_geojson.py
 
-      - name: Inject lat/lon and slim properties
-        if: steps.fetch.outputs.result == 'changed'
-        run: python scripts/inject_latlon.py
-
-      - name: Summarise points into regions
-        if: steps.fetch.outputs.result == 'changed'
-        run: python scripts/make_regions.py
-
-      - name: Commit updated data
+      - name: Commit updated source hashes
+        # Only the hash file is committed: the GeoJSON in data/ is rebuilt by the export job.
         if: steps.fetch.outputs.result == 'changed'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          git commit -m "chore: refresh data.gov.sg GeoJSON"
+          git add data/.source-hashes.json
+          git commit -m "chore: update source hashes"
           git push
 
   export:
@@ -66,11 +59,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref_name }} # pick up the data commit made above
+          ref: ${{ github.ref_name }} # pick up the hash commit made above
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Fetch source GeoJSON
+        # data/*.geojson is not committed, so rebuild it here.
+        env:
+          DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
+        run: python scripts/fetch_geojson.py
+
+      - name: Inject lat/lon and slim properties
+        run: python scripts/inject_latlon.py
+
+      - name: Summarise points into regions
+        run: python scripts/make_regions.py
 
       - name: Build tippecanoe
         # Ubuntu has no tippecanoe package, so build the pinned release from source.

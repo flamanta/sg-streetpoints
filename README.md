@@ -25,7 +25,7 @@ The zoomed-out view shows one card per region with the counts of lamp posts and 
 ## How it works
 
 1. `scripts/fetch_geojson.py` downloads each dataset through the data.gov.sg API and skips the run if nothing has changed.
-2. `scripts/inject_latlon.py` writes slimmed GeoJSON with `lat` and `lon` properties to `data/`.
+2. `scripts/inject_latlon.py` writes slimmed GeoJSON with `lat` and `lon` properties to `data/`. These files are not committed: the pipeline rebuilds them on every run.
 3. `scripts/make_regions.py` counts the points of each type in five regions, for the zoomed-out view.
 4. `scripts/build_site.py` assembles the site: it copies `web/index.html` and the data, downloads a pinned MapLibre GL JS (checked against a SHA-256), and calls `scripts/build_tiles.py`, which turns the LTA lamp posts into vector tiles with tippecanoe and checks that none are missing.
 5. The workflow in `.github/workflows/refresh.yml` runs monthly, or on demand, and deploys the map to GitHub Pages.
@@ -34,7 +34,16 @@ Dataset IDs and the properties kept for each layer are set in `config/datasets.j
 
 ### Running it locally
 
-Install tippecanoe (`brew install tippecanoe`), run `python3 scripts/build_site.py`, then serve the `site/` folder, for example with `python3 -m http.server --directory site`. Opening `site/index.html` straight from disk does not work, because the page loads its data with `fetch`.
+Install tippecanoe (`brew install tippecanoe`), get the data and build the site:
+
+```
+python3 scripts/fetch_geojson.py
+python3 scripts/inject_latlon.py
+python3 scripts/make_regions.py
+python3 scripts/build_site.py
+```
+
+The fetch step downloads the datasets from data.gov.sg into `raw/`; set `DATA_GOV_SG_API_KEY` to raise the rate limit. Then serve the `site/` folder, for example with `python3 -m http.server --directory site`. Opening `site/index.html` straight from disk does not work, because the page loads its data with `fetch`.
 
 ## Data sources and attribution
 
