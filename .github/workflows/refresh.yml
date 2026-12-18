@@ -41,13 +41,30 @@ jobs:
 
       - name: Commit updated source hashes
         # Only the hash file is committed: the GeoJSON in data/ is rebuilt by the export job.
+        # The commit is made through the GraphQL API (createCommitOnBranch) instead of git push,
+        # because GitHub signs commits made that way, so they show as Verified. A commit made
+        # with git commit in the runner would be unsigned.
         if: steps.fetch.outputs.result == 'changed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/.source-hashes.json
-          git commit -m "chore: update source hashes"
-          git push
+          url=$(jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg branch "$BRANCH" \
+            --arg oid "$(git rev-parse HEAD)" \
+            --arg content "$(base64 -w0 data/.source-hashes.json)" \
+            '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { url } } }",
+              variables: { input: {
+                branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                message: { headline: "chore: update source hashes" },
+                expectedHeadOid: $oid,
+                fileChanges: { additions: [ { path: "data/.source-hashes.json", contents: $content } ] }
+              } }
+            }' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.url')
+          test -n "$url"
+          echo "Committed $url"
 
   export:
     needs: refresh
