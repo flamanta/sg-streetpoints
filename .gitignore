@@ -1,8 +1,10 @@
-raw/
-__pycache__/
+.claude/skills/
 .DS_Store
-site/
+__pycache__/
 CLAUDE.md
 # data/ is rebuilt by the pipeline; only the hash file is tracked
 data/*
 !data/.source-hashes.json
+notes/
+raw/
+site/
