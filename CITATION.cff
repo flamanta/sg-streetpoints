@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software or map, please cite it using the metadata below."
-title: "sg-streetpoints: Interactive web map of Singapore's lamp posts and bus stops"
+title: "sg-streetpoints: Interactive web map of Singapore's street points"
 abstract: >-
   A web map of Singapore LTA lamp posts, SLA lamp posts and LTA bus stops,
   built with MapLibre GL JS and tippecanoe from open data on data.gov.sg. A
@@ -11,8 +11,8 @@ authors:
   - family-names: Cher
     given-names: Wei Min
     orcid: "https://orcid.org/0009-0002-6704-5011"
-version: 1.2.0
-date-released: "2026-11-13"
+version: 1.3.0
+date-released: "2026-12-19"
 license: MIT
 repository-code: "https://github.com/flamanta/sg-streetpoints"
 url: "https://flamanta.github.io/sg-streetpoints/"
