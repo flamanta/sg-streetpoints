@@ -29,9 +29,14 @@
   .card .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 16px; }
   .card .dot { width: 10px; height: 10px; margin: 0; flex: none; }
   .card .n { font-variant-numeric: tabular-nums; }
-  .maplibregl-popup-content { font-size: 13px; }
+  /* a stack of several points makes a tall popup: cap it at under half the screen, less the popup's padding and pointer (MapLibre puts it above or below the point,
+     whichever side has room) and scroll inside, or on a phone the last entries ran off the screen */
+  .maplibregl-popup-content { font-size: 13px; max-height: calc(48vh - 37px); max-height: calc(48dvh - 37px); overflow-y: auto; }
+  /* above the title and legend boxes (z-index 2), which otherwise cover a popup that opens upwards on a phone */
+  .maplibregl-popup { z-index: 3; }
   .maplibregl-popup-content td { padding: 1px 6px 1px 0; }
   .maplibregl-popup-content td:first-child { color: #666; }
+  .maplibregl-popup-content table + table { margin-top: 6px; padding-top: 4px; border-top: 1px solid #0002; }
   @media (max-width: 600px) {
     /* narrow screens: one column on the left, clear of the zoom buttons, so nothing overlaps */
     #panel { display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
@@ -46,10 +51,11 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="panel"><div id="title"><b><a href="https://github.com/flamanta/sg-streetpoints" target="_blank" rel="noopener noreferrer">SG Street Points</a></b><div id="abstract">by <a href="https://github.com/flamanta" target="_blank" rel="noopener noreferrer">@flamanta</a><br><br>Interactive web map of Singapore's lamp posts and bus stops, built from data.gov.sg open data with MapLibre.</div></div>
+<div id="panel"><div id="title"><b><a href="https://github.com/flamanta/sg-streetpoints" target="_blank" rel="noopener noreferrer">SG Street Points</a></b><div id="abstract">by <a href="https://github.com/flamanta" target="_blank" rel="noopener noreferrer">@flamanta</a><br><br>Interactive web map of Singapore's lamp posts, bus stops and traffic signals, built from data.gov.sg open data with MapLibre.</div></div>
 <div id="layers">
   <label><input type="checkbox" data-layers="lta_lamp_post,sla_lamp_post" checked><span class="dot" style="background:#f0a30a"></span>Lamp post</label>
   <label><input type="checkbox" data-layers="lta_bus_stop,lta_bus_stop_regions" checked><span class="dot" style="background:#1c7ed6"></span>Bus stop</label>
+  <label><input type="checkbox" data-layers="lta_traffic_signal" checked><span class="dot" style="background:#e03131"></span>Traffic signal</label>
 </div>
 </div>
 <a id="logo" href="https://www.onemap.gov.sg/" target="_blank" rel="noopener"><img src="https://www.onemap.gov.sg/web-assets/images/logo/om_logo.png" alt="OneMap"></a>
@@ -69,12 +75,17 @@ const POPUPS = {
   lta_lamp_post: ['LAMPPOST_NUM', 'lat', 'lon'],
   sla_lamp_post: ['LAMPPOST_NUMBER', 'STREET_NAME', 'lat', 'lon'],
   lta_bus_stop: ['BUS_STOP_NUM', 'BUS_ROOF_NUM', 'lat', 'lon'],
+  lta_traffic_signal: ['SIGNALS', 'lat', 'lon'],
 };
 // popup labels (the data keeps its original field names)
 const LABELS = {
   LAMPPOST_NUM: 'Lamp post no.', LAMPPOST_NUMBER: 'Lamp post no.', STREET_NAME: 'Street',
-  BUS_STOP_NUM: 'Bus stop no.', BUS_ROOF_NUM: 'Roof no.', lat: 'Latitude', lon: 'Longitude',
+  BUS_STOP_NUM: 'Bus stop no.', BUS_ROOF_NUM: 'Roof no.', SIGNALS: 'Signals', lat: 'Latitude', lon: 'Longitude',
 };
+
+// signal type names shown differently from the source: two typos, and two short names spelled out (RAG = red-amber-green
+// arrow signals, B-Signal = bus priority indicator, as explained by the map's owner)
+const SIGNAL_NAMES = { Intergrated: 'Integrated', Ovelhead: 'Overhead', RAG: 'Red-Amber-Green Arrow Signal', 'B-Signal': 'Bus Priority Signal' };
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -95,7 +106,7 @@ const map = new maplibregl.Map({
         maxzoom: 19,
         attribution: 'Map: <a href="https://www.onemap.gov.sg/" target="_blank" rel="noopener noreferrer">OneMap</a>&nbsp;&copy;&nbsp;contributors&nbsp;&#124;&nbsp;<a href="https://www.sla.gov.sg/" target="_blank" rel="noopener noreferrer">Singapore Land Authority</a><br>Data: <a href="https://data.gov.sg" target="_blank" rel="noopener noreferrer">data.gov.sg</a>&nbsp;under&nbsp;<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener noreferrer">Singapore Open Data Licence</a>',
       },
-      lta_lamp_post: {
+      tiles: {   // LTA lamp posts and traffic signals, two layers in one tileset
         type: 'vector',
         tiles: [base + 'tiles/{z}/{x}/{y}.pbf'],
         minzoom: 15,
@@ -127,10 +138,12 @@ const TYPES = [
   { id: 'lta_lamp_post' },
   { id: 'sla_lamp_post' },
   { id: 'lta_bus_stop' },
+  { id: 'lta_traffic_signal' },
 ];
 const ROWS = [   // card rows; the first row's id is the one the legend checkbox switches
   { id: 'lta_lamp_post', colour: '#f0a30a', count: c => (c.lta_lamp_post || 0) + (c.sla_lamp_post || 0) },
   { id: 'lta_bus_stop',  colour: '#1c7ed6', count: c => c.lta_bus_stop || 0 },
+  { id: 'lta_traffic_signal', colour: '#e03131', count: c => c.lta_traffic_signal || 0 },
 ];
 const cards = [];
 Promise.all(TYPES.map(t => fetch(base + `data/${t.id}_regions.geojson`).then(r => r.json()))).then(all => {
@@ -184,7 +197,7 @@ function loadBusPoints() {
 }
 map.once('idle', loadBusStops);
 
-const visible = { lta_lamp_post: true, sla_lamp_post: true, lta_bus_stop: true };
+const visible = { lta_lamp_post: true, sla_lamp_post: true, lta_bus_stop: true, lta_traffic_signal: true };
 function updateBubbles() {
   const zoomedOut = map.getZoom() < SWITCH_ZOOM;
   for (const { el } of cards) {
@@ -199,14 +212,18 @@ function updateBubbles() {
   if (zoomedOut) layoutCards();
 }
 
-// If two cards would overlap on screen (small screen, low zoom), push the lower one down until they clear.
+// If two cards would overlap on screen (small screen, low zoom), push the lower one down until they clear. The title and
+// legend boxes count as fixed obstacles too: on a 360 px phone the legend (three lines) reaches into the North card.
 function layoutCards() {
   const GAP = 6;
   const items = cards.filter(c => c.el.style.display !== 'none').map(c => {
     const p = map.project(c.pos);
     return { c, x: p.x, y: p.y, w: c.el.offsetWidth, h: c.el.offsetHeight, dy: 0 };
   }).sort((a, b) => a.y - b.y);
-  const placed = [];
+  const placed = ['title', 'layers'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: r.width, h: r.height, dy: 0 };
+  });
   for (const it of items) {
     for (let moved = true; moved;) {
       moved = false;
@@ -222,29 +239,36 @@ function layoutCards() {
 }
 
 map.once('style.load', () => {
-  map.addLayer(circle('lta_lamp_post', 'lta_lamp_post', '#f0a30a', { 'source-layer': 'lta_lamp_post', minzoom: SWITCH_ZOOM }));
+  map.addLayer(circle('lta_lamp_post', 'tiles', '#f0a30a', { 'source-layer': 'lta_lamp_post', minzoom: SWITCH_ZOOM }));
   map.addLayer(circle('sla_lamp_post', 'sla_lamp_post', '#f0a30a', { minzoom: SWITCH_ZOOM }));
   map.addLayer(circle('lta_bus_stop', 'lta_bus_stop', '#1c7ed6', { minzoom: SWITCH_ZOOM }));
+  map.addLayer(circle('lta_traffic_signal', 'tiles', '#e03131', { 'source-layer': 'lta_traffic_signal', minzoom: SWITCH_ZOOM }));
 
+  // One popup per click, listing every point under it (a lamp post and a traffic signal on the same pole, or an LTA and an
+  // SLA lamp post): separate click handlers per layer opened one popup each, stacked on top of each other.
+  const tableFor = (id, f) => {
+    const xy = exactCoords[id];
+    // Tidy text values: some lamp post numbers hold line breaks ("6\r\n6", "112\r\n") or double spaces. Split on line
+    // breaks, collapse spaces, drop repeats and join what is left with ", "
+    const tidy = v => [...new Set(String(v ?? '').split(/[\r\n]+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean))].join(', ');
+    const value = k => (xy && (k === 'lat' || k === 'lon'))
+      ? xy[2 * f.id + (k === 'lat' ? 1 : 0)].toFixed(8)
+      : tidy(f.properties[k]).replace(/Intergrated|Ovelhead|\bRAG\b|\bB-Signal\b/g, m => SIGNAL_NAMES[m]);
+    // Leave a row out when it has nothing to show: empty, "<Null>" (SLA streets), or a placeholder (UNK, UNKNOWN, NIL, NA,
+    // 0 or ".": about 3,050 LTA lamp posts). BUS_ROOF_NUM is shown only when it starts with B (real codes are B01,
+    // B02, ...; "0", NIL, UNK, NA, INT, ... are placeholders or special cases, about 800 of 5,205 bus stops)
+    const empty = v => /^(<null>|unk|unknown|nil|na|0|\.)?$/i.test(v);
+    const show = k => k === 'BUS_ROOF_NUM' ? /^b/i.test(value(k)) : !empty(value(k));
+    return `<table>${POPUPS[id].filter(show).map(k => `<tr><td>${LABELS[k]}</td><td>${value(k)}</td></tr>`).join('')}</table>`;
+  };
+  map.on('click', e => {
+    const seen = new Set();   // tile edges repeat a point in two tiles, so list each one once
+    const tables = map.queryRenderedFeatures(e.point, { layers: Object.keys(POPUPS).filter(id => map.getLayer(id)) })
+      .filter(f => { const key = `${f.layer.id}|${f.id ?? ''}|${f.properties.lat}|${f.properties.lon}`; return !seen.has(key) && seen.add(key); })
+      .map(f => tableFor(f.layer.id, f));
+    if (tables.length) new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setHTML(tables.join('')).addTo(map);
+  });
   for (const id of Object.keys(POPUPS)) {
-    map.on('click', id, e => {
-      const f = e.features[0];
-      const xy = exactCoords[id];
-      // Tidy text values: some lamp post numbers hold line breaks ("6\r\n6", "112\r\n") or double spaces. Split on line
-      // breaks, collapse spaces, drop repeats and join what is left with ", "
-      const tidy = v => [...new Set(String(v ?? '').split(/[\r\n]+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean))].join(', ');
-      const value = k => (xy && (k === 'lat' || k === 'lon'))
-        ? xy[2 * f.id + (k === 'lat' ? 1 : 0)].toFixed(8)
-        : tidy(f.properties[k]);
-      // Leave a row out when it has nothing to show: empty, "<Null>" (SLA streets), or a placeholder (UNK, UNKNOWN, NIL, NA,
-      // 0 or ".": about 3,050 LTA lamp posts). BUS_ROOF_NUM is shown only when it starts with B (real codes are B01,
-      // B02, ...; "0", NIL, UNK, NA, INT, ... are placeholders or special cases, about 800 of 5,205 bus stops)
-      const empty = v => /^(<null>|unk|unknown|nil|na|0|\.)?$/i.test(v);
-      const show = k => k === 'BUS_ROOF_NUM' ? /^b/i.test(value(k)) : !empty(value(k));
-      const rows = POPUPS[id].filter(show).map(k => `<tr><td>${LABELS[k]}</td><td>${value(k)}</td></tr>`).join('');
-      new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat)
-        .setHTML(`<table>${rows}</table>`).addTo(map);
-    });
     map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
     map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
   }
@@ -266,7 +290,7 @@ if (/[?&]debug/.test(location.search)) {
   const errors = [];
   map.on('error', e => errors.push(String(e.error && e.error.message || e.error)));
   const draw = () => {
-    const ids = ['lta_lamp_post', 'sla_lamp_post', 'lta_bus_stop'].filter(i => map.getLayer(i));
+    const ids = ['lta_lamp_post', 'sla_lamp_post', 'lta_bus_stop', 'lta_traffic_signal'].filter(i => map.getLayer(i));
     const n = ids.length ? map.queryRenderedFeatures({ layers: ids }).length : 0;
     box.textContent = `zoom ${map.getZoom().toFixed(2)}\nfeatures on screen ${n}\nerrors ${errors.length}${errors.length ? '\n' + errors.slice(-2).join('\n') : ''}`;
   };

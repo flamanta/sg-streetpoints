@@ -1,13 +1,13 @@
 """Assemble the MapLibre web map into <out> (default site/), ready for GitHub Pages.
 
   site/index.html          from web/index.html
-  site/data/*.geojson      bus stops, SLA lamp posts and the three regional summaries. The bus stop file
+  site/data/*.geojson      bus stops, SLA lamp posts and the four regional summaries. The bus stop file
                            loses its lat/lon text properties (see slim_points); the page shows the
                            coordinates from the geometry instead
-  site/tiles/{z}/{x}/{y}.pbf   LTA lamp posts, from build_tiles.py
+  site/tiles/{z}/{x}/{y}.pbf   LTA lamp posts and traffic signals (two layers), from build_tiles.py
   site/lib/maplibre-gl.*   MapLibre GL JS, pinned to one version and checked against a SHA-256
 
-The 22 MB LTA lamp post GeoJSON is not copied: the map only reads it through the tiles.
+The 22 MB LTA lamp post GeoJSON and the traffic signal GeoJSON are not copied: the map only reads them through the tiles.
 
 Usage: build_site.py [--data-dir data] [--out site]
 """
@@ -40,6 +40,7 @@ DATA_FILES = [
     "lta_lamp_post_regions.geojson",
     "sla_lamp_post_regions.geojson",
     "lta_bus_stop_regions.geojson",
+    "lta_traffic_signal_regions.geojson",
 ]
 
 

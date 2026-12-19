@@ -6,6 +6,7 @@ Fails (without touching existing output) if any dataset is empty or not all Poin
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 PRECISION = 8  # ~1 mm
@@ -32,6 +33,57 @@ def slim(ds, raw):
     return {"type": "FeatureCollection", "features": features}
 
 
+GROUP_PRECISION = 6  # ~11 cm: signal heads this close share a pole, so they become one point
+MAX_SKIPPED = 0.01   # fail if more than 1% of a grouped dataset has no geometry
+
+
+def group_by_location(ds, raw):
+    """One point per location instead of one per signal head.
+
+    The traffic signal dataset has one point per signal head, and a pole or gantry usually carries
+    several (a ground signal plus a pedestrian signal, say), all at the same spot. Heads whose
+    coordinates agree to GROUP_PRECISION decimals become one point at their average position, with
+    SIGNALS listing the heads by type ("Ground Signal ×2\\nPedestrian Signal ×1", one per line) and
+    UNIQUE_ID set to the smallest head id so every point still has a unique id. Left out: heads without
+    geometry (5 of 44,922 in 2026-12), and repeats of a head (same coordinates, type and bearing; 400
+    in 2026-12), which are probably duplicate records. Heads with no type name (8) count towards the
+    point but are not listed; a point of only such heads (3 in 2026-12) gets SIGNALS "Type not recorded".
+    """
+    if raw.get("type") != "FeatureCollection" or not raw.get("features"):
+        sys.exit(f"{ds['name']}: empty or not a FeatureCollection")
+    groups, seen, skipped, repeats = {}, set(), 0, 0
+    for f in raw["features"]:
+        geom = f.get("geometry")
+        if not geom:
+            skipped += 1
+            continue
+        if geom.get("type") != "Point":
+            sys.exit(f"{ds['name']}: non-Point geometry")
+        lon, lat = geom["coordinates"][:2]
+        head = (lon, lat, f["properties"].get("TYP_NAM"), f["properties"].get("BEARG_NUM"))
+        if head in seen:
+            repeats += 1
+            continue
+        seen.add(head)
+        key = (round(lon, GROUP_PRECISION), round(lat, GROUP_PRECISION))
+        groups.setdefault(key, []).append((lon, lat, f["properties"]))
+    if skipped > MAX_SKIPPED * len(raw["features"]):
+        sys.exit(f"{ds['name']}: {skipped} of {len(raw['features'])} features have no geometry")
+    features = []
+    for heads in groups.values():
+        lon = round(sum(h[0] for h in heads) / len(heads), PRECISION)
+        lat = round(sum(h[1] for h in heads) / len(heads), PRECISION)
+        types = Counter(h[2]["TYP_NAM"] for h in heads if h[2].get("TYP_NAM"))
+        props = {
+            "UNIQUE_ID": min(h[2]["UNIQUE_ID"] for h in heads),
+            "SIGNALS": "\n".join(f"{t} ×{n}" for t, n in sorted(types.items(), key=lambda kv: (-kv[1], kv[0]))) or "Type not recorded",
+            "lat": f"{lat:.{PRECISION}f}", "lon": f"{lon:.{PRECISION}f}",
+        }
+        features.append({"type": "Feature", "properties": props, "geometry": {"type": "Point", "coordinates": [lon, lat]}})
+    print(f"{ds['name']}: {sum(len(h) for h in groups.values()):,} signal heads at {len(groups):,} locations, {skipped} without geometry and {repeats} repeated heads skipped")
+    return {"type": "FeatureCollection", "features": features}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="config/datasets.json")
@@ -44,7 +96,7 @@ def main():
     results = {}
     for ds in json.loads(Path(args.config).read_text()):
         raw = json.loads((Path(args.raw_dir) / f"{ds['name']}.geojson").read_text())
-        results[ds["name"]] = slim(ds, raw)
+        results[ds["name"]] = (group_by_location if ds.get("group_by_location") else slim)(ds, raw)
     # write only after every dataset validated
     for name, fc in results.items():
         path = out_dir / f"{name}.geojson"
